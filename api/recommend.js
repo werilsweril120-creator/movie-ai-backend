@@ -25,7 +25,6 @@ export default async function handler(req, res) {
       'arabic', 'saudi', 'embed', 'moderation', 'vision-only'
     ];
 
-    // Оцениваем модели по "уму": крупнее/новее/инструктивные выше, мелкие 8b/1b/3b ниже
     const scoreModel = (id) => {
       const s = id.toLowerCase();
       let score = 0;
@@ -47,13 +46,15 @@ export default async function handler(req, res) {
       return score;
     };
 
+    // Берём топ-3 самых сильных кандидата, чтобы не словить таймаут Vercel
     const candidates = (modelsData.data || [])
       .map(m => m.id)
       .filter(id => {
         const s = id.toLowerCase();
         return !blockedKeywords.some(k => s.includes(k));
       })
-      .sort((a, b) => scoreModel(b) - scoreModel(a));
+      .sort((a, b) => scoreModel(b) - scoreModel(a))
+      .slice(0, 3);
 
     const systemPrompt = [
       'Ты опытный киновед. Посоветуй 4 реально существующих, известных фильма под запрос пользователя.',
@@ -89,7 +90,6 @@ export default async function handler(req, res) {
             .replace(/```/g, '')
             .trim();
 
-          // Вырезаем JSON-массив, даже если модель добавила пару слов вокруг
           const match = cleaned.match(/\[[\s\S]*\]/);
           const jsonCandidate = match ? match[0] : cleaned;
 
@@ -100,7 +100,6 @@ export default async function handler(req, res) {
               return res.status(200).json({ movies, modelUsed: modelId });
             }
           } catch (_) {
-            // Если JSON не распарсился, пробуем следующую сильную модель
             lastError = `${modelId}: некорректный формат ответа`;
           }
         } else if (data.error?.message) {
