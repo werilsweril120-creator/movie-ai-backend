@@ -13,38 +13,57 @@ export default async function handler(req, res) {
       'Authorization': `Bearer ${process.env.GROQ_API_KEY}`
     };
 
-    // Запрашиваем список доступных моделей для твоего ключа
     const modelsRes = await fetch('https://api.groq.com/openai/v1/models', { headers });
     const modelsData = await modelsRes.json();
-    
-    if (modelsData.error) return res.status(500).json({ error: modelsData.error.message });
 
-    // Берём первую подходящую текстовую модель (исключая whisper и guard)
-    const availableModel = modelsData.data.find(m => 
-      !m.id.includes('whisper') && !m.id.includes('guard')
-    )?.id;
-
-    if (!availableModel) {
-      return res.status(500).json({ error: 'Нет доступных текстовых моделей на аккаунте' });
+    if (modelsData.error) {
+      return res.status(500).json({ error: modelsData.error.message });
     }
 
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: availableModel,
-        messages: [
-          { role: 'system', content: 'Ты киноман. Посоветуй 1-3 фильма под запрос пользователя. Пиши кратко, с годом выхода и парой слов, почему стоит глянуть.' },
-          { role: 'user', content: prompt }
-        ]
-      })
-    });
+    const candidates = (modelsData.data || [])
+      .map(m => m.id)
+      .filter(id =>
+        !id.includes('whisper') &&
+        !id.includes('guard') &&
+        !id.includes('orpheus') &&
+        !id.includes('tts') &&
+        !id.includes('audio')
+      );
 
-    const data = await response.json();
-    if (data.error) return res.status(500).json({ error: data.error.message });
+    let lastError = 'Не удалось подобрать модель';
 
-    res.status(200).json({ recommendation: data.choices[0].message.content });
+    for (const modelId of candidates) {
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: modelId,
+          messages: [
+            {
+              role: 'system',
+              content: 'Ты киноман. Посоветуй 1-3 фильма под запрос пользователя. Пиши кратко, с годом выхода и парой слов, почему стоит глянуть.'
+            },
+            { role: 'user', content: prompt }
+          ]
+        })
+      });
+
+      const data = await response.json();
+
+      if (!data.error && data.choices?.[0]?.message?.content) {
+        return res.status(200).json({
+          recommendation: data.choices[0].message.content,
+          modelUsed: modelId
+        });
+      }
+
+      if (data.error?.message) {
+        lastError = `${modelId}: ${data.error.message}`;
+      }
+    }
+
+    return res.status(500).json({ error: lastError });
   } catch (err) {
-    res.status(500).json({ error: 'Ошибка сервера: ' + err.message });
+    return res.status(500).json({ error: 'Ошибка сервера: ' + err.message });
   }
 }
