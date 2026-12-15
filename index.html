@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Что посмотреть</title>
+  <style>
+    :root {
+      --bg: #0e0e11;
+      --card: #15151a;
+      --card-hover: #1b1b22;
+      --border: #262630;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #ffffff;
+      --accent-text: #0e0e11;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.45;
+      padding: 24px 16px 48px;
+    }
+
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .chip {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .chip:hover {
+      background: var(--card-hover);
+      border-color: #3a3a48;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 92px;
+      resize: vertical;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 15px;
+      font-family: inherit;
+      margin-bottom: 12px;
+      outline: none;
+    }
+
+    textarea:focus {
+      border-color: #525266;
+    }
+
+    button#generate {
+      width: 100%;
+      background: var(--accent);
+      color: var(--accent-text);
+      border: none;
+      border-radius: 12px;
+      padding: 13px 16px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+
+    button#generate:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    #result-wrapper {
+      margin-top: 16px;
+    }
+
+    .status-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      color: var(--muted);
+      font-size: 14px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .meta {
+      margin-bottom: 10px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    @media (min-width: 600px) {
+      .grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .item-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .year {
+      font-size: 13px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .reason {
+      margin: 0;
+      font-size: 14px;
+      color: #d1d5db;
+    }
+
+    .kinogo {
+      align-self: flex-start;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      background: var(--bg);
+    }
+
+    .kinogo:hover {
+      background: var(--card-hover);
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>Что посмотреть</h1>
+    <p class="subtitle">Настроение или жанр — краткий список в карточках</p>
+
+    <section class="panel">
+      <div class="chips">
+        <button type="button" class="chip" data-prompt="Хоррор на вечер с девушкой">Хоррор на вечер</button>
+        <button type="button" class="chip" data-prompt="Напряжённый психологический триллер">Триллер</button>
+        <button type="button" class="chip" data-prompt="Лёгкая смешная комедия на вечер">Комедия</button>
+        <button type="button" class="chip" data-prompt="Атмосферная научная фантастика">Фантастика</button>
+      </div>
+
+      <textarea id="prompt" placeholder="фильм для меня"></textarea>
+      <button type="button" id="generate">Подобрать</button>
+    </section>
+
+    <section id="result-wrapper">
+      <div id="result"></div>
+    </section>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
