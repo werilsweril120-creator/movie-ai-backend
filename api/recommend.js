@@ -1,117 +1,131 @@
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 
-  if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Only POST' });
+  if (req.method === "OPTIONS") {
+    return res.status(200).end();
+  }
+
+  if (req.method !== "POST") {
+    return res.status(405).json({ error: "Method not allowed. Use POST." });
+  }
+
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    return res.status(500).json({ error: "GROQ_API_KEY is missing in Vercel Environment Variables." });
+  }
+
+  let body = req.body;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return res.status(400).json({ error: "Invalid JSON body." });
+    }
+  }
+
+  const prompt = (body?.prompt || "").toString().trim();
+  if (!prompt) {
+    return res.status(400).json({ error: "Prompt is required." });
+  }
 
   try {
-    const { prompt } = req.body;
-    const headers = {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${process.env.GROQ_API_KEY}`
-    };
+    const modelsRes = await fetch("https://api.groq.com/openai/v1/models", {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+    });
 
-    const modelsRes = await fetch('https://api.groq.com/openai/v1/models', { headers });
-    const modelsData = await modelsRes.json();
-
-    if (modelsData.error) {
-      return res.status(500).json({ error: modelsData.error.message });
+    if (!modelsRes.ok) {
+      const errText = await modelsRes.text();
+      return res.status(502).json({ error: `Groq models request failed: ${errText}` });
     }
 
-    const blockedKeywords = [
-      'whisper', 'guard', 'orpheus', 'tts', 'audio', 'speech',
-      'arabic', 'saudi', 'embed', 'moderation', 'vision-only'
-    ];
+    const modelsData = await modelsRes.json();
+    const rawModels = Array.isArray(modelsData?.data) ? modelsData.data : [];
+
+    const blockedPattern = /(whisper|guard|orpheus|tts|audio|embedding|vision-only|arabic|saudi)/i;
+    const textModels = rawModels
+      .map((m) => m?.id)
+      .filter((id) => typeof id === "string" && id.length > 0 && !blockedPattern.test(id));
 
     const scoreModel = (id) => {
       const s = id.toLowerCase();
       let score = 0;
-
-      if (s.includes('70b') || s.includes('120b') || s.includes('405b')) score += 60;
-      else if (s.includes('32b') || s.includes('27b') || s.includes('24b')) score += 45;
-      else if (s.includes('17b') || s.includes('14b')) score += 35;
-      else if (s.includes('8b') || s.includes('9b')) score += 15;
-      else if (s.includes('1b') || s.includes('3b')) score -= 30;
-
-      if (s.includes('llama-4') || s.includes('llama4')) score += 35;
-      if (s.includes('qwen')) score += 25;
-      if (s.includes('gpt-oss')) score += 25;
-      if (s.includes('deepseek')) score += 25;
-      if (s.includes('gemma')) score += 15;
-      if (s.includes('versatile') || s.includes('instruct')) score += 15;
-      if (s.includes('instant')) score -= 5;
-
+      if (s.includes("70b") || s.includes("120b") || s.includes("405b")) score += 40;
+      if (s.includes("llama-4") || s.includes("llama4")) score += 35;
+      if (s.includes("qwen") || s.includes("gpt-oss") || s.includes("deepseek")) score += 30;
+      if (s.includes("versatile") || s.includes("instruct")) score += 20;
+      if (s.includes("8b")) score += 10;
       return score;
     };
 
-    // Берём топ-3 самых сильных кандидата, чтобы не словить таймаут Vercel
-    const candidates = (modelsData.data || [])
-      .map(m => m.id)
-      .filter(id => {
-        const s = id.toLowerCase();
-        return !blockedKeywords.some(k => s.includes(k));
-      })
-      .sort((a, b) => scoreModel(b) - scoreModel(a))
-      .slice(0, 3);
+    const candidates = [...textModels].sort((a, b) => scoreModel(b) - scoreModel(a)).slice(0, 3);
+    if (!candidates.length) {
+      candidates.push("llama-3.3-70b-versatile");
+    }
 
     const systemPrompt = [
-      'Ты опытный киновед. Посоветуй 4 реально существующих, известных фильма под запрос пользователя.',
-      'Строго не выдумывай фильмы и не путай годы выхода.',
-      'Пиши кратко: название на русском, год, и 1 короткое предложение (до 12 слов), почему стоит глянуть.',
-      'Отвечай СТРОГО валидным JSON без ```json и без лишнего текста.',
-      'Формат: [{"title":"Название","year":"2020","reason":"Короткая причина."}]'
-    ].join(' ');
+      "Ты — помощник по подбору фильмов.",
+      "Отвечай СТРОГО валидным JSON-массивом из 4 реальных фильмов без markdown-оформления и пояснений вне JSON.",
+      "Каждый элемент массива должен иметь поля: \"title\" (строка, название фильма на русском или оригинале), \"year\" (число, год выхода), \"reason\" (строка, 1-2 коротких предложения почему фильм подходит под запрос).",
+    ].join(" ");
 
-    let lastError = 'Не удалось получить ответ от моделей';
+    let lastError = "All model attempts failed.";
 
-    for (const modelId of candidates) {
+    for (const model of candidates) {
+      const chatRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.35,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: `Запрос пользователя: ${prompt}` },
+          ],
+        }),
+      });
+
+      const chatJson = await chatRes.json().catch(() => null);
+      if (!chatRes.ok) {
+        lastError = chatJson?.error?.message || `HTTP ${chatRes.status} on ${model}`;
+        continue;
+      }
+
+      const content = chatJson?.choices?.[0]?.message?.content || "";
+      const match = content.match(/\[[\s\S]*\]/);
+      if (!match) {
+        lastError = `Model ${model} did not return a JSON array.`;
+        continue;
+      }
+
       try {
-        const response = await fetch('[https://api.groq.com/openai/v1/chat/completions](https://api.groq.com/openai/v1/chat/completions)', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            model: modelId,
-            temperature: 0.35,
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: prompt }
-            ]
-          })
-        });
-
-        const data = await response.json();
-        const content = data.choices?.[0]?.message?.content;
-
-        if (!data.error && content) {
-          const cleaned = content
-            .replace(/```json/gi, '')
-            .replace(/```/g, '')
-            .trim();
-
-          const match = cleaned.match(/\[[\s\S]*\]/);
-          const jsonCandidate = match ? match[0] : cleaned;
-
-          try {
-            const parsed = JSON.parse(jsonCandidate);
-            const movies = Array.isArray(parsed) ? parsed : parsed.movies;
-            if (Array.isArray(movies) && movies.length > 0) {
-              return res.status(200).json({ movies, modelUsed: modelId });
-            }
-          } catch (_) {
-            lastError = `${modelId}: некорректный формат ответа`;
-          }
-        } else if (data.error?.message) {
-          lastError = `${modelId}: ${data.error.message}`;
+        const parsed = JSON.parse(match[0]);
+        if (!Array.isArray(parsed) || !parsed.length) {
+          lastError = `Empty movie list from ${model}.`;
+          continue;
         }
-      } catch (e) {
-        lastError = `${modelId}: ${e.message}`;
+
+        const movies = parsed.slice(0, 6).map((item) => ({
+          title: String(item?.title || "Без названия").trim(),
+          year: Number(item?.year) || "",
+          reason: String(item?.reason || "").trim(),
+        }));
+
+        return res.status(200).json({ movies, modelUsed: model });
+      } catch {
+        lastError = `JSON parse error from ${model}.`;
       }
     }
 
-    return res.status(500).json({ error: lastError });
+    return res.status(502).json({ error: lastError });
   } catch (err) {
-    return res.status(500).json({ error: 'Ошибка сервера: ' + err.message });
+    return res.status(500).json({ error: err?.message || "Unexpected server error." });
   }
 }
